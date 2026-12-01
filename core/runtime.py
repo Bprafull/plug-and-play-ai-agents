@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, AsyncIterator
@@ -12,9 +13,11 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
 from core.registry import AgentPack
+from core.telemetry import record_run_trace
 
 TERMINAL_EVENTS = {"completed", "paused_hitl", "stopped", "aborted"}
 FINAL_STATUSES = {"completed", "stopped", "aborted"}
+logger = logging.getLogger(__name__)
 
 
 class StopRequested(Exception):
@@ -218,9 +221,49 @@ class AgentRuntime:
                 record, "aborted", {"reason": str(exc), "error": type(exc).__name__}
             )
         finally:
+            if record.status in FINAL_STATUSES:
+                self._record_trace(record)
             current = self.active_tasks.get(thread_id)
             if current is asyncio.current_task():
                 self.active_tasks.pop(thread_id, None)
+
+    def _record_trace(self, record: RunRecord) -> None:
+        config = record.pack.config
+        results = [
+            event.get("result")
+            for event in record.events
+            if isinstance(event.get("result"), dict)
+        ]
+        result = results[-1] if results else {}
+        guardrail_events = [
+            event
+            for event in record.events
+            if "guardrail" in event.get("event", "").casefold()
+        ]
+        is_simulation = record.pack.agent_id == "demo_sandbox"
+        try:
+            record_run_trace(
+                run_id=record.thread_id,
+                agent_name=record.pack.agent_id,
+                role=record.role,
+                steps=record.events,
+                retrieved_doc_ids=result.get("retrieved_doc_ids", []),
+                guardrail_events=result.get("guardrail_events", guardrail_events),
+                tokens=result.get("tokens", 0 if is_simulation else None),
+                cost_usd=result.get("cost_usd", 0.0 if is_simulation else None),
+                model_id=result.get(
+                    "model_id",
+                    config.get(
+                        "model_id", "simulation" if is_simulation else "not_reported"
+                    ),
+                ),
+                prompt_version=config.get("prompt_version", "unknown"),
+                rag_index_hash=config.get("rag_index_hash", "unknown"),
+                traces_dir=Path(__file__).resolve().parents[1] / "traces",
+                runs_log_path=Path(__file__).resolve().parents[1] / "runs.jsonl",
+            )
+        except Exception:
+            logger.exception("Could not persist run trace for %s", record.thread_id)
 
     def _wrap_nodes(self, record: RunRecord, builder: Any) -> Any:
         breaker = record.pack.config.get("circuit_breaker", {})
