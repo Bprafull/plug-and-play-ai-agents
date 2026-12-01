@@ -1,0 +1,18 @@
+id: _template
+name: Agent Template
+description: Copy this pack and replace the starter configuration and graph.
+graph: graph.py
+graph_builder: build_graph
+roles:
+  - analyst
+sample_prompts: []
+tool_allowlist:
+  analyst: []
+allowed_knowledge_visibilities:
+  analyst:
+    - public
+circuit_breaker:
+  max_steps: 8
+  node_timeout_s: 20
+steps:
+  - placeholder
