@@ -90,16 +90,40 @@
   </main>
 </div>
 <script>
-  const API_BASE = location.hostname.endsWith("github.io") ? "https://plug-and-play-ai-agents.onrender.com" : "";
+  const RENDER_API_URL = "https://plug-and-play-ai-agents.onrender.com";
+  const isLocalHost = ["localhost","127.0.0.1"].includes(location.hostname);
+  const isGitHubPages = location.hostname === "bprafull.github.io";
+  const API_BASE = isLocalHost ? "" : isGitHubPages ? RENDER_API_URL : "";
   const $ = (id) => document.getElementById(id);
   const state = {agents:[], threadId:null, lastEventId:0, audit:[], steps:[], role:"analyst", timer:null, archIndex:0, playing:true};
   let currentEventSource = null;
+  let renderApiReady = API_BASE !== RENDER_API_URL;
+  const coldStartMessage = "Waking Render Free instance · the first request may take 20–40 seconds";
   const defaultSteps = ["input_guardrail","intake","policy_lookup","hitl_gate"];
   const label = (name) => name.replaceAll("_"," ").replace(/\b\w/g,(c)=>c.toUpperCase());
   const callApi = async (path,options={}) => {
-    const response = await fetch(API_BASE + path, {headers:{"Content-Type":"application/json",...(options.headers||{})},...options});
-    if(!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
-    return response;
+    const request = fetch(API_BASE + path, {headers:{"Content-Type":"application/json",...(options.headers||{})},...options});
+    const wakeTimer = !renderApiReady ? setTimeout(()=>{
+      if(renderApiReady)return;
+      $("connection").textContent="· waking Render Free";
+      $("run-status").dataset.coldStart="true";
+      setRunStatus(coldStartMessage);
+    },3000) : null;
+    try {
+      const response = await request;
+      if(!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+      if(API_BASE === RENDER_API_URL){
+        renderApiReady=true;
+        $("connection").textContent="· connected";
+        if($("run-status").dataset.coldStart==="true"){
+          delete $("run-status").dataset.coldStart;
+          setRunStatus("Ready for a synthetic run");
+        }
+      }
+      return response;
+    } finally {
+      if(wakeTimer!==null)clearTimeout(wakeTimer);
+    }
   };
   function log(event,data={}) {
     const line = `${new Date().toLocaleTimeString()}  ${event}${data.step ? " · "+label(data.step) : ""}${data.reason ? " · "+data.reason : ""}`;
@@ -200,7 +224,7 @@
   function setTimer(){if(state.timer)clearInterval(state.timer);state.timer=setInterval(advanceArch,Number($("speed").value))}
   $("play-pause").onclick=()=>{state.playing=!state.playing;$("play-pause").textContent=state.playing?"Ⅱ  Pause":"▶  Play";if(state.playing)setTimer();else clearInterval(state.timer)};
   $("speed").onchange=setTimer;
-  async function loadEval(){try{const data=await(await fetch(API_BASE+"/reports/latest_eval.json")).json();const score=Number(data.score);$("eval-score").textContent=`${Math.round(score*100)}%`;$("eval-bar").style.width=`${Math.max(0,Math.min(100,score*100))}%`;$("eval-label").textContent=`${data.label||"Latest evaluation"} · ${data.passed}/${data.total} checks passed · ${data.updated_at||""}`}catch{$("eval-label").textContent="Evaluation report unavailable"}}
+  async function loadEval(){try{const data=await(await callApi("/reports/latest_eval.json")).json();const score=Number(data.score);$("eval-score").textContent=`${Math.round(score*100)}%`;$("eval-bar").style.width=`${Math.max(0,Math.min(100,score*100))}%`;$("eval-label").textContent=`${data.label||"Latest evaluation"} · ${data.passed}/${data.total} checks passed · ${data.updated_at||""}`}catch{$("eval-label").textContent="Evaluation report unavailable"}}
   loadAgents().catch(error=>{$("connection").textContent="· offline";setRunStatus("API unavailable · "+error.message)});
   loadEval();setTimer();showArch(0);
 </script>

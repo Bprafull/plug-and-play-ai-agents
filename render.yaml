@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: plug-and-play-ai-agents
+    runtime: python
+    plan: free
+    buildCommand: pip install uv && uv sync --frozen --no-dev
+    startCommand: uv run uvicorn core.web:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/agents
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.12"
+      - key: LANGGRAPH_STRICT_MSGPACK
+        value: "true"
+      - key: PRIMARY_MODEL
+        value: gemini-2.5-flash-lite
+      - key: BACKUP_MODEL
+        value: nvidia/nemotron-3.5-lightning:free
+      - key: EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
