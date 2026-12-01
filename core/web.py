@@ -17,6 +17,7 @@ from core.registry import discover_agents
 from core.runtime import AgentRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
+TRACES_DIR = ROOT / "traces"
 ALLOWED_ORIGINS = ["http://localhost:8000", "https://bprafull.github.io"]
 RATE_LIMIT_REQUESTS = 60
 RATE_LIMIT_WINDOW_S = 60
@@ -94,6 +95,16 @@ async def index() -> FileResponse:
 @app.get("/reports/latest_eval.json")
 async def latest_eval() -> FileResponse:
     return FileResponse(ROOT / "reports" / "latest_eval.json")
+
+
+@app.get("/api/traces/{run_id}")
+async def get_run_trace(run_id: str) -> FileResponse:
+    if not run_id or Path(run_id).name != run_id or run_id in {".", ".."}:
+        raise HTTPException(status_code=404, detail="Trace not found")
+    trace_path = TRACES_DIR / f"{run_id}.json"
+    if not trace_path.is_file():
+        raise HTTPException(status_code=404, detail="Trace not found")
+    return FileResponse(trace_path, media_type="application/json")
 
 
 @app.get("/api/agents")

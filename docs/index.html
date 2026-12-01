@@ -184,7 +184,14 @@
     catch(error){setRunStatus("Stop error · "+error.message);setControls(false)}
   };
   $("approve").onclick=()=>decide(true);$("reject").onclick=()=>decide(false);
-  $("download").onclick=()=>{const blob=new Blob([JSON.stringify({thread_id:state.threadId,agent_id:$("agent").value,role:$("role").value,events:state.audit},null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`agent-audit-${state.threadId||"preview"}.json`;a.click();URL.revokeObjectURL(a.href)};
+  $("download").onclick=async()=>{
+    if(!state.threadId){setRunStatus("Run an agent before downloading its audit");return}
+    try{
+      const response=await callApi(`/api/traces/${encodeURIComponent(state.threadId)}`);
+      const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");
+      a.href=url;a.download=`agent-audit-${state.threadId}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(error){setRunStatus("Audit download error · "+error.message)}
+  };
   document.querySelectorAll(".tab").forEach(tab=>tab.onclick=()=>{document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t===tab));$("demo").style.display=tab.dataset.tab==="demo"?"grid":"none";$("architecture").style.display=tab.dataset.tab==="architecture"?"block":"none"});
   const archNodes=[...document.querySelectorAll(".arch-node")];
   function showArch(index){state.archIndex=index;archNodes.forEach((node,i)=>node.classList.toggle("active",i===index));const node=archNodes[index];$("node-info").textContent=`${node.dataset.arch} — ${node.dataset.desc}`}

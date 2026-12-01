@@ -4,3 +4,5 @@ data/
 traces/
 __pycache__/
 *.pyc
+
+runs.jsonl
