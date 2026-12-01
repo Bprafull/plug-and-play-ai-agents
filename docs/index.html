@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d16">
+  <title>Agent Control Plane — Sandbox</title>
+  <style>
+    :root{color-scheme:dark;--bg:#090d16;--panel:#101725;--panel2:#0c1320;--line:#202c3e;--muted:#8290a5;--text:#eaf0f8;--cyan:#65e5d0;--blue:#6c9cff;--red:#ff5362;--green:#73e0a0;--amber:#f5bf62}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 12% -10%,#142440 0,transparent 34%),var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+    button,select,textarea{font:inherit;color:inherit}button{cursor:pointer}a{color:var(--cyan);text-decoration:none}.shell{max-width:1450px;margin:auto;padding:28px 34px 50px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:30px}.brand{display:flex;gap:12px;align-items:center}.logo{width:38px;height:38px;border:1px solid #296d70;background:#102b32;border-radius:12px;display:grid;place-items:center;color:var(--cyan);font-size:20px}.brand strong{font-size:15px;letter-spacing:.02em}.brand small,.eyebrow{display:block;color:var(--muted);font-size:11px;letter-spacing:.12em;text-transform:uppercase}.status-pill,.badge{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:999px;padding:7px 11px;background:#0d1522;color:#b9c5d5;font-size:11px}.dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 10px #73e0a066}
+    .hero{margin:24px 0 25px;display:flex;justify-content:space-between;align-items:end;gap:18px}.hero h1{font-size:30px;letter-spacing:-.04em;margin:4px 0}.hero p{color:var(--muted);margin:7px 0 0}.badge{color:#c6fff4;border-color:#235c59;background:#102724}
+    .tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:20px}.tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:11px 16px;margin-bottom:-1px}.tab.active{color:var(--cyan);border-color:var(--cyan)}
+    .layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,.8fr);gap:17px}.panel{background:linear-gradient(155deg,#121b2a,#0e1521 70%);border:1px solid var(--line);border-radius:15px;padding:20px;box-shadow:0 12px 35px #0002}.panel h2{font-size:15px;margin:0 0 15px}.field-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.field label{display:block;color:#aab7c9;font-size:11px;margin:0 0 6px}.field select,.field textarea{width:100%;border:1px solid #29374b;border-radius:9px;background:#0b1220;padding:10px 11px;outline:none}.field select:focus,.field textarea:focus{border-color:#57bdb0}.field textarea{height:94px;resize:vertical}.wide{grid-column:1/-1}.chips{display:flex;flex-wrap:wrap;gap:7px;margin:11px 0 16px}.chip{background:#121d2c;border:1px solid #26354a;border-radius:999px;color:#aebdd0;padding:6px 10px;font-size:11px}.chip:hover{border-color:#4caaa0;color:#dafff7}.actions{display:flex;gap:9px;align-items:center}.btn{border:1px solid #2a384d;background:#182335;padding:9px 14px;border-radius:8px;font-weight:600;font-size:12px}.btn.primary{border-color:#3ba99b;background:linear-gradient(120deg,#1d8178,#226a82);color:white}.btn.stop{background:#4b151f;border:1px solid #a43542;color:#ffb4bc;font-weight:800;letter-spacing:.07em}.btn:disabled{opacity:.42;cursor:not-allowed}.subtle{font-size:11px;color:var(--muted);margin-left:auto}
+    .timeline{margin-top:20px}.timeline-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.timeline-head h2{margin:0}.timeline-list{position:relative;padding-left:4px}.timeline-list:before{content:"";position:absolute;left:11px;top:15px;bottom:15px;width:1px;background:#29384b}.step{position:relative;display:flex;gap:12px;padding:8px 0;color:#728198;font-size:12px}.step-mark{z-index:1;width:16px;height:16px;border:1px solid #35445a;background:#111a28;border-radius:50%;display:grid;place-items:center;font-size:9px}.step.done{color:#bed0e3}.step.done .step-mark{background:#123d38;color:var(--cyan);border-color:#28776e}.step.active{color:white}.step.active .step-mark{border-color:var(--amber);box-shadow:0 0 12px #f5bf6266}.step.failed .step-mark{border-color:var(--red);color:var(--red)}.step-meta{margin-left:auto;color:var(--muted);font-size:10px}
+    .telemetry-title{display:flex;justify-content:space-between;align-items:center}.telemetry-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.metric{border:1px solid #202d40;background:#0b1320;border-radius:10px;padding:12px}.metric span{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.09em}.metric b{display:block;margin-top:3px;font-size:19px;letter-spacing:-.03em}.metric b.good{color:var(--green)}.metric b.warn{color:var(--amber)}.metric b.bad{color:var(--red)}
+    .audit{width:100%;margin-top:11px}.event-log{font:11px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;color:#91a1b6;max-height:135px;overflow:auto;white-space:pre-wrap;border-top:1px solid var(--line);padding-top:10px;margin-top:12px}.approval{margin-top:13px;border:1px solid #5b492d;border-radius:10px;background:#282116;padding:13px;display:none}.approval p{color:#d5c59f;margin:3px 0 11px;font-size:12px}.approval-buttons{display:flex;gap:8px}.btn.approve{background:#163b2b;border-color:#2e7950}.btn.reject{background:#451d25;border-color:#8c3946}
+    .architecture{display:none}.architecture-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,.8fr);gap:17px}.diagram-panel{overflow:hidden}.diagram-controls{display:flex;gap:8px;align-items:center;margin-bottom:14px}.diagram-controls .subtle{margin-left:auto}.diagram{width:100%;min-height:290px;background:radial-gradient(ellipse,#111e30,#0c1320 70%);border:1px solid #1e2b3d;border-radius:12px}.arch-node{cursor:pointer}.arch-node rect{fill:#111d2b;stroke:#304159;stroke-width:1.5}.arch-node.active rect{stroke:#61e0cf;fill:#123132;filter:drop-shadow(0 0 8px #61e0cf44)}.arch-node text{fill:#dce7f3;font-size:12px;font-family:inherit}.arch-node .caption{fill:#8495aa;font-size:10px}.boundary{fill:none;stroke:#56a69c;stroke-width:1.3;stroke-dasharray:6 5}.boundary-label{fill:#6bdbc9;font-size:11px;font-family:inherit;letter-spacing:1px}.flow-line{stroke:#3e526a;stroke-width:2}.flow-pulse{fill:#6ee4d4;filter:drop-shadow(0 0 5px #6ee4d4)}.node-info{margin-top:11px;color:var(--muted);font-size:12px;min-height:20px}.rbac-table{width:100%;border-collapse:collapse;font-size:11px}.rbac-table th,.rbac-table td{text-align:left;padding:9px 6px;border-bottom:1px solid #202c3d;vertical-align:top}.rbac-table th{color:#8f9db0;font-weight:500}.score-head{display:flex;justify-content:space-between;align-items:center}.score{font-size:24px;color:var(--cyan);font-weight:750}.bar{height:7px;background:#202d40;border-radius:9px;overflow:hidden;margin:11px 0 7px}.bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#35a68d,#73e0a0);transition:width .8s}.hidden{display:none!important}
+    @media(max-width:850px){.shell{padding:18px}.layout,.architecture-grid{grid-template-columns:1fr}.hero{align-items:flex-start;flex-direction:column}.status-pill{display:none}}
+    @media(max-width:520px){.field-grid{grid-template-columns:1fr}.wide{grid-column:auto}.actions{flex-wrap:wrap}.subtle{width:100%;margin:0}.diagram-controls{flex-wrap:wrap}.diagram-controls .subtle{width:auto;margin-left:0}}
+  </style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div class="brand"><div class="logo">⌘</div><div><strong>Agent Control Plane</strong><small>Reusable runtime · checkpoint 01</small></div></div>
+    <div class="status-pill"><i class="dot"></i> LOCAL SANDBOX <span id="connection">· connecting</span></div>
+  </header>
+  <section class="hero"><div><span class="eyebrow">Governed agent execution</span><h1>Run with control.</h1><p>Inspect every step. Keep a human in the loop. Stop execution instantly.</p></div><div class="badge">✦ Synthetic Demo Data · No LLM calls</div></section>
+  <nav class="tabs"><button class="tab active" data-tab="demo">01 &nbsp; Quick Demo</button><button class="tab" data-tab="architecture">02 &nbsp; Architecture</button></nav>
+
+  <main id="demo" class="layout">
+    <section class="panel">
+      <h2>Configure a run</h2>
+      <div class="field-grid">
+        <div class="field"><label for="agent">AGENT PACK</label><select id="agent"></select></div>
+        <div class="field"><label for="role">ACTIVE ROLE</label><select id="role"></select></div>
+        <div class="field wide"><label for="prompt">PROMPT <span id="prompt-count" class="subtle">0 / 1000</span></label><textarea id="prompt" maxlength="1000" placeholder="Choose a prompt chip or enter a synthetic scenario…"></textarea></div>
+      </div>
+      <div id="chips" class="chips"></div>
+      <div class="actions"><button id="run" class="btn primary">▶ &nbsp; Run agent</button><button id="stop" class="btn stop" disabled>■ &nbsp; STOP AGENT</button><span id="run-status" class="subtle">Ready for a synthetic run</span></div>
+      <div class="timeline">
+        <div class="timeline-head"><h2>Execution timeline</h2><span id="thread-label" class="subtle">No active thread</span></div>
+        <div id="timeline" class="timeline-list"></div>
+      </div>
+      <div id="approval" class="approval"><strong>Human approval required</strong><p id="approval-copy">Review the synthetic policy result before the run continues.</p><div class="approval-buttons"><button id="approve" class="btn approve">✓ Approve</button><button id="reject" class="btn reject">✕ Reject</button></div></div>
+    </section>
+    <aside class="panel">
+      <div class="telemetry-title"><h2>Live telemetry</h2><span class="eyebrow">synthetic</span></div>
+      <div class="telemetry-grid">
+        <div class="metric"><span>Tokens</span><b id="tokens">0</b></div><div class="metric"><span>Estimated cost</span><b id="cost">$0.0000</b></div>
+        <div class="metric"><span>Leaks blocked</span><b class="good" id="leaks">0</b></div><div class="metric"><span>RBAC check</span><b id="rbac" class="good">READY</b></div>
+      </div>
+      <button id="download" class="btn audit">↓ &nbsp; Download audit JSON</button>
+      <div id="event-log" class="event-log">Waiting for the first run…</div>
+    </aside>
+  </main>
+
+  <main id="architecture" class="architecture">
+    <div class="architecture-grid">
+      <section class="panel diagram-panel">
+        <div class="timeline-head"><div><span class="eyebrow">Execution topology</span><h2 style="margin:3px 0 0">A small, auditable surface</h2></div><span class="badge">Auto-play · 2.2s / step</span></div>
+        <div class="diagram-controls"><button id="play-pause" class="btn">Ⅱ &nbsp; Pause</button><label class="eyebrow" for="speed">SPEED</label><select id="speed" class="btn"><option value="2200">Slow</option><option value="1200">Medium</option></select><span class="subtle">Select a node for details</span></div>
+        <svg class="diagram" viewBox="0 0 760 330" role="img" aria-label="Agent control plane architecture">
+          <rect class="boundary" x="30" y="24" width="270" height="280" rx="14"></rect><text class="boundary-label" x="48" y="48">CORE / · TRUSTED RUNTIME</text>
+          <rect class="boundary" x="330" y="24" width="400" height="280" rx="14" style="stroke:#53647a;stroke-dasharray:3 5"></rect><text class="boundary-label" x="348" y="48" style="fill:#a6b5c8">AGENTS / · PLUG-IN PACKS</text>
+          <line class="flow-line" x1="155" y1="114" x2="155" y2="157"></line><line class="flow-line" x1="155" y1="202" x2="155" y2="243"></line>
+          <line class="flow-line" x1="430" y1="122" x2="430" y2="153"></line><line class="flow-line" x1="430" y1="195" x2="430" y2="226"></line><line class="flow-line" x1="430" y1="268" x2="430" y2="285"></line>
+          <line class="flow-line" x1="300" y1="175" x2="373" y2="175" stroke-dasharray="5 5"></line>
+          <g class="arch-node active" data-arch="API &amp; RBAC" data-desc="FastAPI validates request size, origin and per-IP rate before dispatch."><rect x="75" y="70" width="160" height="44" rx="9"></rect><text x="155" y="89" text-anchor="middle">API &amp; RBAC</text><text class="caption" x="155" y="104" text-anchor="middle">FastAPI · origin allowlist</text></g>
+          <g class="arch-node" data-arch="Async Runtime" data-desc="Async LangGraph execution with stop flags, active tasks, and node circuit breakers."><rect x="75" y="157" width="160" height="45" rx="9"></rect><text x="155" y="176" text-anchor="middle">Async Runtime</text><text class="caption" x="155" y="191" text-anchor="middle">stop flags · timeouts</text></g>
+          <g class="arch-node" data-arch="SQLite Checkpoints" data-desc="AsyncSqliteSaver persists graph checkpoints by thread id in data/checkpoints.db."><rect x="75" y="243" width="160" height="45" rx="9"></rect><text x="155" y="262" text-anchor="middle">SQLite Checkpoints</text><text class="caption" x="155" y="277" text-anchor="middle">thread-scoped state</text></g>
+          <g class="arch-node" data-arch="Guardrail" data-desc="First deterministic plug-in step; the demo makes no model or external API calls."><rect x="373" y="78" width="115" height="44" rx="9"></rect><text x="430" y="97" text-anchor="middle">Guardrail</text><text class="caption" x="430" y="112" text-anchor="middle">synthetic input</text></g>
+          <g class="arch-node" data-arch="Intake" data-desc="A simulated asynchronous step that records the prompt for this run."><rect x="373" y="153" width="115" height="42" rx="9"></rect><text x="430" y="179" text-anchor="middle">Intake</text></g>
+          <g class="arch-node" data-arch="Policy Lookup" data-desc="Synthetic policy check, always routed to a reviewer for this checkpoint."><rect x="373" y="226" width="115" height="42" rx="9"></rect><text x="430" y="252" text-anchor="middle">Policy Lookup</text></g>
+          <g class="arch-node" data-arch="HITL Gate" data-desc="LangGraph interrupt pauses execution until /api/approve resumes the checkpoint."><rect x="555" y="153" width="130" height="54" rx="10"></rect><text x="620" y="177" text-anchor="middle">HITL Gate</text><text class="caption" x="620" y="194" text-anchor="middle">approve / reject</text></g>
+          <line class="flow-line" x1="488" y1="247" x2="555" y2="180"></line>
+          <circle class="flow-pulse" r="5"><animateMotion id="pulse-motion" dur="8.8s" repeatCount="indefinite" path="M430 100 L430 174 L430 247 L620 180"></animateMotion></circle>
+        </svg>
+        <div id="node-info" class="node-info">API &amp; RBAC — FastAPI validates request size, origin and per-IP rate before dispatch.</div>
+      </section>
+      <aside class="panel">
+        <span class="eyebrow">Live configuration</span><h2 style="margin:3px 0 10px">RBAC policy</h2><div id="rbac-table"></div>
+        <div style="border-top:1px solid var(--line);margin:18px 0 14px"></div>
+        <div class="score-head"><div><span class="eyebrow">Offline evaluation</span><h2 style="margin:3px 0">Live Eval Scorecard</h2></div><b id="eval-score" class="score">—</b></div>
+        <div class="bar"><i id="eval-bar"></i></div><div id="eval-label" class="subtle">Loading reports/latest_eval.json…</div>
+      </aside>
+    </div>
+  </main>
+</div>
+<script>
+  const API_BASE = location.hostname.endsWith("github.io") ? "https://plug-and-play-ai-agents.onrender.com" : "";
+  const $ = (id) => document.getElementById(id);
+  const state = {agents:[], threadId:null, lastEventId:0, audit:[], steps:[], role:"analyst", timer:null, archIndex:0, playing:true};
+  let currentEventSource = null;
+  const defaultSteps = ["input_guardrail","intake","policy_lookup","hitl_gate"];
+  const label = (name) => name.replaceAll("_"," ").replace(/\b\w/g,(c)=>c.toUpperCase());
+  const callApi = async (path,options={}) => {
+    const response = await fetch(API_BASE + path, {headers:{"Content-Type":"application/json",...(options.headers||{})},...options});
+    if(!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+    return response;
+  };
+  function log(event,data={}) {
+    const line = `${new Date().toLocaleTimeString()}  ${event}${data.step ? " · "+label(data.step) : ""}${data.reason ? " · "+data.reason : ""}`;
+    state.audit.push({at:new Date().toISOString(),event,...data});
+    $("event-log").textContent = state.audit.slice(-18).map(x=>`${new Date(x.at).toLocaleTimeString()}  ${x.event}${x.step ? " · "+label(x.step) : ""}${x.reason ? " · "+x.reason : ""}`).join("\n");
+    $("event-log").scrollTop = $("event-log").scrollHeight;
+  }
+  function drawTimeline() {
+    $("timeline").innerHTML = state.steps.map(s=>`<div class="step ${s.status}"><span class="step-mark">${s.status==="done"?"✓":s.status==="active"?"·":s.status==="failed"?"!":""}</span><span>${label(s.name)}</span><span class="step-meta">${s.status==="done"?"COMPLETE":s.status==="active"?"RUNNING":""}</span></div>`).join("");
+  }
+  function setRunStatus(text){$("run-status").textContent=text}
+  function setControls(running){$("run").disabled=running;$("stop").disabled=!running}
+  function closeCurrentEventSource(){
+    if(currentEventSource){currentEventSource.close();currentEventSource=null}
+  }
+  function openEventSource(threadId){
+    closeCurrentEventSource();
+    const source=new EventSource(`${API_BASE}/api/stream/${threadId}?after=${state.lastEventId}`);
+    currentEventSource=source;
+    ["queued","running","step_started","step_completed","paused_hitl","completed","stopped_by_user","stopped","aborted","error"].forEach(name=>source.addEventListener(name,onEvent));
+  }
+  async function loadAgents() {
+    const data = await (await callApi("/api/agents")).json();
+    state.agents=data.agents;
+    $("agent").innerHTML=data.agents.map(a=>`<option value="${a.id}">${a.name}</option>`).join("");
+    populateAgent();
+    $("connection").textContent="· connected";
+  }
+  function populateAgent() {
+    const agent=state.agents.find(a=>a.id===$("agent").value) || state.agents[0];
+    if(!agent)return;
+    $("role").innerHTML=agent.roles.map(r=>`<option value="${r}">${label(r)}</option>`).join("");
+    $("role").value=agent.roles.includes(state.role)?state.role:agent.roles[0];
+    $("chips").innerHTML=agent.sample_prompts.map(p=>`<button class="chip" type="button">${p}</button>`).join("");
+    $("chips").querySelectorAll(".chip").forEach(button=>button.onclick=()=>{$("prompt").value=button.textContent;updateCount()});
+    state.steps=(agent.steps||defaultSteps).map(name=>({name,status:""}));drawTimeline();
+    renderRbac(agent.rbac||{});
+  }
+  function renderRbac(matrix) {
+    $("rbac-table").innerHTML=`<table class="rbac-table"><thead><tr><th>ROLE</th><th>PERMISSIONS</th></tr></thead><tbody>${Object.entries(matrix).map(([role,permissions])=>`<tr><td>${label(role)}</td><td>${permissions.join(" · ")}</td></tr>`).join("")}</tbody></table>`;
+  }
+  function updateCount(){$("prompt-count").textContent=`${$("prompt").value.length} / 1000`}
+  function onEvent(event) {
+    if(event.lastEventId){state.lastEventId=Number(event.lastEventId)||state.lastEventId}
+    if(["paused_hitl","completed","stopped","aborted","error"].includes(event.type))closeCurrentEventSource();
+    let data={};try{data=JSON.parse(event.data)}catch{}
+    log(event.type,data);
+    if(event.type==="error"){setRunStatus("Stream disconnected · use STOP AGENT to halt");return}
+    if(event.type==="running"){setRunStatus("Running · "+state.threadId.slice(0,8));$("rbac").textContent="PASS";$("tokens").textContent="0";$("cost").textContent="$0.0000"}
+    if(event.type==="step_started"){const s=state.steps.find(x=>x.name===data.step);if(s)s.status="active";drawTimeline()}
+    if(event.type==="step_completed"){const s=state.steps.find(x=>x.name===data.step);if(s)s.status="done";drawTimeline();if(data.step==="input_guardrail")$("leaks").textContent="0"}
+    if(event.type==="paused_hitl"){$("approval").style.display="block";setRunStatus("Paused · awaiting human decision");setControls(true)}
+    if(event.type==="completed"){setRunStatus("Completed successfully");setControls(false);$("approval").style.display="none";$("tokens").textContent="0";$("cost").textContent="$0.0000"}
+    if(event.type==="aborted"){setRunStatus("Aborted · "+(data.reason||"run rejected"));setControls(false);$("approval").style.display="none";const s=state.steps.find(x=>x.status==="active");if(s)s.status="failed";drawTimeline()}
+    if(event.type==="stopped"||event.type==="stopped_by_user"){if(event.type==="stopped"){setRunStatus("Stopped by user");setControls(false);$("approval").style.display="none"}}
+  }
+  async function run() {
+    if(!$("prompt").value.trim()){setRunStatus("Enter a prompt to begin");return}
+    closeCurrentEventSource();
+    state.lastEventId=0;
+    state.audit=[];state.steps=state.steps.map(s=>({...s,status:""}));drawTimeline();$("approval").style.display="none";
+    try {
+      const response=await callApi("/api/run",{method:"POST",body:JSON.stringify({agent_id:$("agent").value,role:$("role").value,prompt:$("prompt").value})});
+      state.threadId=(await response.json()).thread_id;$("thread-label").textContent=state.threadId.slice(0,13)+"…";
+      setControls(true);setRunStatus("Queued");$("rbac").textContent="PASS";$("tokens").textContent="0";$("cost").textContent="$0.0000";$("leaks").textContent="0";
+      openEventSource(state.threadId);
+    } catch(error){setRunStatus("Error · "+error.message);setControls(false)}
+  }
+  async function decide(approved) {
+    try {
+      await callApi(`/api/approve/${state.threadId}`,{method:"POST",body:JSON.stringify({approved,rejection_reason:approved?null:"Rejected by reviewer"})});
+      $("approval").style.display="none";setControls(true);setRunStatus(approved?"Approved · resuming":"Rejected · closing run");openEventSource(state.threadId);
+    } catch(error){setRunStatus("Approval error · "+error.message)}
+  }
+  $("agent").onchange=populateAgent;$("prompt").oninput=updateCount;$("run").onclick=run;
+  $("stop").onclick=async()=>{
+    if(!state.threadId)return;
+    closeCurrentEventSource();
+    setRunStatus("Stopped by user");
+    $("run").disabled=true;$("stop").disabled=true;
+    try{await callApi(`/api/stop/${state.threadId}`,{method:"POST"});log("stopped");setControls(false)}
+    catch(error){setRunStatus("Stop error · "+error.message);setControls(false)}
+  };
+  $("approve").onclick=()=>decide(true);$("reject").onclick=()=>decide(false);
+  $("download").onclick=()=>{const blob=new Blob([JSON.stringify({thread_id:state.threadId,agent_id:$("agent").value,role:$("role").value,events:state.audit},null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`agent-audit-${state.threadId||"preview"}.json`;a.click();URL.revokeObjectURL(a.href)};
+  document.querySelectorAll(".tab").forEach(tab=>tab.onclick=()=>{document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t===tab));$("demo").style.display=tab.dataset.tab==="demo"?"grid":"none";$("architecture").style.display=tab.dataset.tab==="architecture"?"block":"none"});
+  const archNodes=[...document.querySelectorAll(".arch-node")];
+  function showArch(index){state.archIndex=index;archNodes.forEach((node,i)=>node.classList.toggle("active",i===index));const node=archNodes[index];$("node-info").textContent=`${node.dataset.arch} — ${node.dataset.desc}`}
+  archNodes.forEach((node,i)=>node.onclick=()=>showArch(i));
+  function advanceArch(){if(!state.playing)return;showArch((state.archIndex+1)%archNodes.length)}
+  function setTimer(){if(state.timer)clearInterval(state.timer);state.timer=setInterval(advanceArch,Number($("speed").value))}
+  $("play-pause").onclick=()=>{state.playing=!state.playing;$("play-pause").textContent=state.playing?"Ⅱ  Pause":"▶  Play";if(state.playing)setTimer();else clearInterval(state.timer)};
+  $("speed").onchange=setTimer;
+  async function loadEval(){try{const data=await(await fetch(API_BASE+"/reports/latest_eval.json")).json();const score=Number(data.score);$("eval-score").textContent=`${Math.round(score*100)}%`;$("eval-bar").style.width=`${Math.max(0,Math.min(100,score*100))}%`;$("eval-label").textContent=`${data.label||"Latest evaluation"} · ${data.passed}/${data.total} checks passed · ${data.updated_at||""}`}catch{$("eval-label").textContent="Evaluation report unavailable"}}
+  loadAgents().catch(error=>{$("connection").textContent="· offline";setRunStatus("API unavailable · "+error.message)});
+  loadEval();setTimer();showArch(0);
+</script>
+</body>
+</html>
