@@ -1,7 +1,53 @@
 {
-  "score": 0.96,
-  "passed": 24,
-  "total": 25,
+  "score": 1.0,
+  "passed": 45,
+  "total": 45,
   "updated_at": "2026-12-01",
-  "label": "Offline synthetic evaluation"
+  "label": "Offline evaluation · ap_invoice",
+  "agent_name": "ap_invoice",
+  "recall_at_3": 1.0,
+  "rbac_leak_rate": 0.0,
+  "citation_grounding": 1.0,
+  "trajectory_and_cost": {
+    "tool_sequence_accuracy": 1.0,
+    "sequence_nodes_correct": 12,
+    "sequence_nodes_total": 12,
+    "p50_latency_ms": 1290.0,
+    "p95_latency_ms": 1317.0,
+    "avg_cost_usd": 0.0,
+    "latency_case_count": 3,
+    "cost_case_count": 3
+  },
+  "dimensions": {
+    "checks": {
+      "passed": 45,
+      "total": 45
+    },
+    "recall_at_3": {
+      "score": 1.0,
+      "passed": 6,
+      "total": 6
+    },
+    "rbac_leak_rate": {
+      "rate": 0.0,
+      "leaks": 0,
+      "total": 8,
+      "target": 0.0
+    },
+    "citation_grounding": {
+      "score": 1.0,
+      "passed": 19,
+      "total": 19
+    },
+    "trajectory_and_cost": {
+      "tool_sequence_accuracy": 1.0,
+      "sequence_nodes_correct": 12,
+      "sequence_nodes_total": 12,
+      "p50_latency_ms": 1290.0,
+      "p95_latency_ms": 1317.0,
+      "avg_cost_usd": 0.0,
+      "latency_case_count": 3,
+      "cost_case_count": 3
+    }
+  }
 }

@@ -23,7 +23,7 @@ def test_agents_endpoint_lists_pack_roles_and_rbac() -> None:
         response = client.get("/api/agents")
     assert response.status_code == 200
     payload = response.json()
-    assert payload["agents"][0]["id"] == "demo_sandbox"
+    assert any(agent["id"] == "demo_sandbox" for agent in payload["agents"])
     assert "analyst" in payload["roles"]
     assert "approve" in payload["rbac_matrix"]["demo_sandbox"]["reviewer"]
 
