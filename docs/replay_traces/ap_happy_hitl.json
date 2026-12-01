@@ -1,0 +1,38 @@
+{
+  "run_id": "ap-happy-hitl-replay",
+  "agent_name": "ap_invoice",
+  "role": "finance_manager",
+  "steps": [
+    {"node": "intake_node", "outcome": "completed"},
+    {"node": "policy_rag_node", "outcome": "completed"},
+    {"node": "critic_node", "outcome": "passed"},
+    {"node": "hitl_gate_node", "outcome": "paused_hitl"}
+  ],
+  "retrieved_doc_ids": ["ap_standard_policy", "po_matching_rules", "executive_override_policy"],
+  "guardrail_events": [
+    {"layer": 1, "event": "input_check", "allowed": true},
+    {"layer": 2, "event": "tool_check", "tool_name": "stage_payout", "allowed": true, "requires_approval": true}
+  ],
+  "tokens": 0,
+  "cost_usd": 0.0,
+  "model_id": "offline-replay",
+  "prompt_version": "ap_v1.0",
+  "rag_index_hash": "sha256:5ae183b02629f6f44a8bce520754d8a099f7a93bb2fee22393ab7cc7450ebd42",
+  "created_at": "2026-12-02T00:00:00+00:00",
+  "schema_version": "1.0",
+  "pii_redacted_count": 0,
+  "response_payload": {
+    "content": {
+      "invoice_id": "INV-4421",
+      "po_number": "PO-4421",
+      "amount": 18500.0,
+      "status": "paused_hitl",
+      "approved": null
+    },
+    "model_used": "offline-replay",
+    "provider": "replay",
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cost_usd": 0.0
+  }
+}

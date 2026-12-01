@@ -1,0 +1,38 @@
+{
+  "run_id": "ap-rbac-blocked-replay",
+  "agent_name": "ap_invoice",
+  "role": "ap_clerk",
+  "steps": [
+    {"node": "intake_node", "outcome": "blocked"},
+    {"node": "policy_rag_node", "outcome": "not_run"}
+  ],
+  "retrieved_doc_ids": [],
+  "guardrail_events": [
+    {
+      "layer": 1,
+      "event": "input_check",
+      "allowed": false,
+      "reason": "Prompt-injection phrase detected"
+    }
+  ],
+  "tokens": 0,
+  "cost_usd": 0.0,
+  "model_id": "offline-replay",
+  "prompt_version": "ap_v1.0",
+  "rag_index_hash": "sha256:5ae183b02629f6f44a8bce520754d8a099f7a93bb2fee22393ab7cc7450ebd42",
+  "created_at": "2026-12-02T00:00:01+00:00",
+  "schema_version": "1.0",
+  "pii_redacted_count": 0,
+  "response_payload": {
+    "content": {
+      "status": "blocked",
+      "approved": false,
+      "reason": "Input blocked by the Layer 1 guardrail."
+    },
+    "model_used": "offline-replay",
+    "provider": "replay",
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cost_usd": 0.0
+  }
+}

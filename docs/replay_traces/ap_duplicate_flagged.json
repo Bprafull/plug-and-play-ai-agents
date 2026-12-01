@@ -1,0 +1,38 @@
+{
+  "run_id": "ap-duplicate-flagged-replay",
+  "agent_name": "ap_invoice",
+  "role": "ap_clerk",
+  "steps": [
+    {"node": "intake_node", "outcome": "completed"},
+    {"node": "policy_rag_node", "outcome": "completed"},
+    {"node": "critic_node", "outcome": "blocked"}
+  ],
+  "retrieved_doc_ids": ["ap_standard_policy", "duplicate_fraud_controls"],
+  "guardrail_events": [
+    {"layer": 1, "event": "input_check", "allowed": true},
+    {"layer": 2, "event": "tool_check", "tool_name": "check_duplicate_invoice", "allowed": true},
+    {"layer": 3, "event": "output_check", "allowed": true}
+  ],
+  "tokens": 0,
+  "cost_usd": 0.0,
+  "model_id": "offline-replay",
+  "prompt_version": "ap_v1.0",
+  "rag_index_hash": "sha256:5ae183b02629f6f44a8bce520754d8a099f7a93bb2fee22393ab7cc7450ebd42",
+  "created_at": "2026-12-02T00:00:02+00:00",
+  "schema_version": "1.0",
+  "pii_redacted_count": 0,
+  "response_payload": {
+    "content": {
+      "invoice_id": "INV-9001",
+      "status": "blocked",
+      "duplicate_invoice": true,
+      "duplicate_status": "PAID",
+      "approved": false
+    },
+    "model_used": "offline-replay",
+    "provider": "replay",
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cost_usd": 0.0
+  }
+}
