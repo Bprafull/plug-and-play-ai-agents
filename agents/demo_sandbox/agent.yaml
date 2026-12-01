@@ -1,0 +1,38 @@
+id: demo_sandbox
+name: Demo Sandbox
+description: Four deterministic async steps demonstrating guarded agent execution and human approval.
+graph: graph.py
+graph_builder: build_graph
+roles:
+  - analyst
+  - reviewer
+  - administrator
+sample_prompts:
+  - "Review a synthetic vendor invoice for policy compliance."
+  - "Check this synthetic access request against the least-privilege policy."
+  - "Assess a sample expense claim and request human approval."
+rbac:
+  analyst:
+    - run
+    - stop
+    - view_audit
+  reviewer:
+    - run
+    - stop
+    - approve
+    - reject
+    - view_audit
+  administrator:
+    - run
+    - approve
+    - reject
+    - stop
+    - view_audit
+circuit_breaker:
+  max_steps: 8
+  node_timeout_s: 10
+steps:
+  - input_guardrail
+  - intake
+  - policy_lookup
+  - hitl_gate
