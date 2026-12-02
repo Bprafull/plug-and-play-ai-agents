@@ -4,7 +4,7 @@
 
 This is a governed, zero-Docker Python control plane for building and running
 AI agents. It uses LangGraph for workflows, FastAPI for the local web API,
-SQLite for run checkpoints and local demo data, and LanceDB for policy search
+SQLite for run checkpoints and local demo data, and LanceDB as vectorDB for policy search
 and approved lessons.
 
 - Live UI: [https://bprafull.github.io/plug-and-play-ai-agents/](https://bprafull.github.io/plug-and-play-ai-agents/)
