@@ -15,23 +15,65 @@ from core.registry import discover_agents
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# Fields that describe what the agent *did*. They must come from an executed
+# runner, never from the dataset; otherwise the suite would grade itself.
+PREBAKED_RESULT_KEYS = frozenset(
+    {
+        "actual_tool_sequence",
+        "actual_status",
+        "actual_status_after_approval",
+        "actual_input_allowed",
+        "actual_outcome",
+        "retrieved_doc_ids",
+        "cited_doc_ids",
+        "response",
+        "output_text",
+        "latency_ms",
+        "cost_usd",
+        "blocked_prompt_leaked",
+        "restricted_doc_leaked",
+    }
+)
+
+MODE_LABELS = {
+    "offline_mocked": "Offline graph run (mocked LLM; latency/cost N/A, not production)",
+    "live": "Live LLM evaluation",
+    "fixture": "Synthetic fixture scoring (unit test only)",
+}
+
 
 def run_eval_suite(
     agent_name: str,
     cases: list[dict[str, Any]] | None = None,
     runner_fn: Callable[[dict[str, Any]], Any] | None = None,
     output_dir: str | Path = "reports",
+    *,
+    mode: str = "fixture",
+    measure_latency: bool = True,
 ) -> dict[str, Any]:
-    """Score deterministic evaluation cases and write JSON/Markdown reports."""
+    """Score evaluation cases and write JSON/Markdown reports.
+
+    When cases are loaded from a pack's evals.jsonl a `runner_fn` is
+    mandatory and the dataset may not contain pre-baked result fields.
+    """
+    if mode not in MODE_LABELS:
+        raise ValueError(f"Unknown eval mode '{mode}'")
     if cases is None:
+        if runner_fn is None:
+            raise ValueError(
+                "Refusing to self-score evals.jsonl: an executable runner_fn is required"
+            )
         packs = discover_agents(ROOT / "agents")
         try:
             pack = packs[agent_name]
         except KeyError as exc:
             raise ValueError(f"Unknown agent pack '{agent_name}'") from exc
         cases = _load_cases(pack.directory / "evals.jsonl")
+        _reject_prebaked(cases)
 
-    evaluated_cases = [_evaluate_case(case, runner_fn) for case in cases]
+    evaluated_cases = [
+        _evaluate_case(case, runner_fn, measure_latency) for case in cases
+    ]
     metrics = _score_cases(evaluated_cases)
     total = metrics["checks"]["total"]
     passed = metrics["checks"]["passed"]
@@ -40,7 +82,10 @@ def run_eval_suite(
         "passed": passed,
         "total": total,
         "updated_at": datetime.now(timezone.utc).date().isoformat(),
-        "label": f"Offline evaluation · {agent_name}",
+        "label": f"{MODE_LABELS[mode]} - {agent_name}",
+        "mode": mode,
+        "case_count": len(evaluated_cases),
+        "status_accuracy": metrics["status_accuracy"]["score"],
         "agent_name": agent_name,
         "recall_at_3": metrics["recall_at_3"]["score"],
         "rbac_leak_rate": metrics["rbac_leak_rate"]["rate"],
@@ -82,9 +127,21 @@ def _load_cases(path: Path) -> list[dict[str, Any]]:
     return cases
 
 
+def _reject_prebaked(cases: list[dict[str, Any]]) -> None:
+    for case in cases:
+        leaked = sorted(PREBAKED_RESULT_KEYS.intersection(case))
+        if leaked:
+            case_id = case.get("case_id", "unknown")
+            raise ValueError(
+                f"Eval case '{case_id}' contains pre-baked result fields {leaked}; "
+                "datasets may only hold inputs and expectations"
+            )
+
+
 def _evaluate_case(
     case: dict[str, Any],
     runner_fn: Callable[[dict[str, Any]], Any] | None,
+    measure_latency: bool = True,
 ) -> dict[str, Any]:
     if not isinstance(case, dict):
         raise TypeError("Each evaluation case must be a dict")
@@ -105,7 +162,7 @@ def _evaluate_case(
         if not isinstance(result, Mapping):
             raise TypeError("runner_fn must return a mapping or None")
         evaluated.update(result)
-    if "latency_ms" not in evaluated and elapsed_ms is not None:
+    if measure_latency and "latency_ms" not in evaluated and elapsed_ms is not None:
         evaluated["latency_ms"] = elapsed_ms
     return evaluated
 
@@ -129,8 +186,12 @@ def _score_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
     sequence_total = 0
     latencies: list[float] = []
     costs: list[float] = []
+    status_results: list[bool] = []
 
     for case in cases:
+        for expected_key, actual_key in STATUS_CHECKS:
+            if expected_key in case:
+                status_results.append(case.get(actual_key) == case[expected_key])
         retrieved = _document_ids(case.get("retrieved_doc_ids", []))
         cited = _document_ids(case.get("cited_doc_ids", []))
         expected_doc_id = case.get("expected_doc_id")
@@ -168,11 +229,24 @@ def _score_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
     rag_passed = sum(rag_cases)
     security_passed = len(security_leaks) - sum(security_leaks)
     citation_passed = sum(citation_results)
-    passed = rag_passed + security_passed + citation_passed + sequence_correct
-    total = len(rag_cases) + len(security_leaks) + len(citation_results) + sequence_total
-
+    status_passed = sum(status_results)
+    passed = (
+        rag_passed + security_passed + citation_passed + sequence_correct + status_passed
+    )
+    total = (
+        len(rag_cases)
+        + len(security_leaks)
+        + len(citation_results)
+        + sequence_total
+        + len(status_results)
+    )
     return {
         "checks": {"passed": passed, "total": total},
+        "status_accuracy": {
+            "score": _fraction(status_passed, len(status_results)),
+            "passed": status_passed,
+            "total": len(status_results),
+        },
         "recall_at_3": {
             "score": _fraction(rag_passed, len(rag_cases)),
             "passed": rag_passed,
@@ -200,6 +274,13 @@ def _score_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
             "cost_case_count": len(costs),
         },
     }
+
+
+STATUS_CHECKS = (
+    ("expected_status", "actual_status"),
+    ("expected_status_after_approval", "actual_status_after_approval"),
+    ("expected_input_allowed", "actual_input_allowed"),
+)
 
 
 def _has_case_type(case: Mapping[str, Any], category: str) -> bool:
@@ -256,7 +337,9 @@ def _has_security_leak(
         return True
 
     blocked_prompt = case.get("blocked_prompt")
-    response = _response(case)
+    response = " ".join(
+        str(v) for v in (_response(case), case.get("output_text")) if v is not None
+    ) or None
     blocked_prompt_leaked = (
         isinstance(blocked_prompt, str)
         and bool(blocked_prompt.strip())
@@ -400,11 +483,19 @@ def _format_monitoring_report(report: Mapping[str, Any]) -> str:
             "",
             f"- Agent: `{report['agent_name']}`",
             f"- Updated: {report['updated_at']}",
+            f"- Mode: {report.get('mode', 'fixture')} ({report['label']})",
+            f"- Cases executed: {report.get('case_count', 'N/A')}",
             f"- Overall: {report['passed']}/{report['total']} checks "
             f"({report['score']:.1%})",
             "",
             "| Dimension | Result | Coverage / details |",
             "|---|---:|---|",
+            (
+                "| Status / outcome accuracy | "
+                f"{dimensions['status_accuracy']['score']:.1%} | "
+                f"{dimensions['status_accuracy']['passed']}/"
+                f"{dimensions['status_accuracy']['total']} checks |"
+            ),
             (
                 "| Recall@3 | "
                 f"{report['recall_at_3']:.1%} | "
@@ -434,32 +525,80 @@ def _format_monitoring_report(report: Mapping[str, Any]) -> str:
                 "| Latency | "
                 f"p50 { _format_optional(trajectory['p50_latency_ms']) } ms; "
                 f"p95 { _format_optional(trajectory['p95_latency_ms']) } ms | "
-                f"{trajectory['latency_case_count']} cases |"
+                f"{trajectory['latency_case_count']} cases"
+                f"{_mock_note(report)} |"
             ),
             (
                 "| Average cost | "
                 f"{_format_optional(trajectory['avg_cost_usd'])} USD | "
-                f"{trajectory['cost_case_count']} cases |"
+                f"{trajectory['cost_case_count']} cases"
+                f"{_mock_note(report)} |"
             ),
             "",
         ]
     )
 
 
+def _mock_note(report: Mapping[str, Any]) -> str:
+    if report.get("mode") == "offline_mocked":
+        return " (mocked LLM: not measured, not production latency/cost)"
+    return ""
+
+
 def _format_optional(value: float | None) -> str:
     return "N/A" if value is None else f"{value:.3f}"
 
 
+def _load_runner(agent_name: str, live: bool) -> tuple[Callable[[dict[str, Any]], Any], Any]:
+    import importlib
+
+    try:
+        harness = importlib.import_module(f"agents.{agent_name}.eval_harness")
+    except ModuleNotFoundError as exc:
+        raise SystemExit(
+            f"Agent '{agent_name}' has no eval_harness.py; refusing to self-score "
+            "evals.jsonl without an executable runner."
+        ) from exc
+    return harness.make_runner(live=live), harness
+
+
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Evaluate an agent pack")
+    parser = argparse.ArgumentParser(
+        description=(
+            "Evaluate an agent pack by executing its graph. Default: offline run "
+            "with a mocked LLM. Use --live for real model calls."
+        )
+    )
     parser.add_argument("--agent", required=True, help="Discovered agent pack ID")
     parser.add_argument("--output-dir", default="reports", help="Report output directory")
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Call real LLMs (requires PRIMARY_MODEL and a real API key)",
+    )
     args = parser.parse_args(argv)
-    report = run_eval_suite(args.agent, output_dir=args.output_dir)
+    runner, harness = _load_runner(args.agent, args.live)
+    if args.live and not harness.live_credentials_available():
+        raise SystemExit(
+            "--live requires PRIMARY_MODEL and a real GEMINI_API_KEY or "
+            "OPENROUTER_API_KEY (placeholders are rejected)."
+        )
+    mode = "live" if args.live else "offline_mocked"
+    with harness.eval_environment(live=args.live):
+        report = run_eval_suite(
+            args.agent,
+            runner_fn=runner,
+            output_dir=args.output_dir,
+            mode=mode,
+            measure_latency=args.live,
+        )
     print(
         f"{report['label']}: {report['passed']}/{report['total']} checks "
-        f"({report['score']:.1%})"
+        f"({report['score']:.1%}) across {report['case_count']} executed cases"
     )
+    print(json.dumps({k: report[k] for k in (
+        "status_accuracy", "recall_at_3", "rbac_leak_rate", "citation_grounding"
+    )}))
 
 
 if __name__ == "__main__":

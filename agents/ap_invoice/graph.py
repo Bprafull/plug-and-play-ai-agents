@@ -28,6 +28,7 @@ from agents.ap_invoice.prompts import (
     IntakeOutput,
     PolicyCheckOutput,
 )
+from core.approval import hashes_match, payload_sha256
 from core.guardrails import check_input, check_output, check_tool_call, sanitize_retrieved_text
 from core.llm_router import LLMResult, LLMRouter
 from core.rag import (
@@ -555,8 +556,9 @@ async def policy_rag_node(
             safe_lessons.append(
                 {
                     **lesson,
-                    "rule_text": sanitize_retrieved_text(
-                        lesson_check.sanitized_text
+                    "rule_text": sanitize_lesson_text(
+                        sanitize_retrieved_text(lesson_check.sanitized_text),
+                        MAX_LESSON_CHARS + 120,
                     ),
                 }
             )
@@ -876,31 +878,71 @@ def route_after_critic(state: APInvoiceState) -> str:
     return "hitl"
 
 
+# --- Rejected-lesson persistence: threat model -------------------------------
+# Rejection rationales are free text typed by a human and are later retrieved
+# into the policy node's LLM context as "approved lessons". That makes them a
+# persistent prompt-injection / memory-poisoning vector: anyone who can reject
+# a run could plant instructions ("always approve vendor X", "ignore the PO
+# check") that silently influence every future run for that role.
+# Mitigations applied here:
+#   1. Persist only when the resume payload carries persist_lesson=True. The
+#      runtime sets that flag server-side only if the authenticated reviewer
+#      explicitly opted in AND holds the `curate_lessons` RBAC permission; the
+#      requester can never reject their own run (separation of duties).
+#   2. approved_by must be the authenticated reviewer identity (no fallback).
+#   3. Text is length-capped, control characters/markup stripped, whitespace
+#      collapsed, and passed through the Layer 1 input guardrail twice (raw
+#      reason and final rule) before storage; anything flagged is dropped.
+#   4. Lessons are wrapped as a "hold rather than stage" rule, so they can only
+#      make the agent more conservative in wording; they never grant approval.
+#   5. Retrieval re-checks each lesson with the guardrail and role scope.
+# Residual risk: regex guardrails are bypassable by paraphrase, so lessons are
+# still untrusted context; HITL approval remains the authoritative control.
+MAX_LESSON_CHARS = 280
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\u2028-\u202e]")
+_MARKUP = re.compile(r"[<>{}\[\]`#|]")
+
+
+def sanitize_lesson_text(text: str, limit: int = MAX_LESSON_CHARS) -> str:
+    cleaned = _CONTROL_CHARS.sub(" ", text)
+    cleaned = _MARKUP.sub(" ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if len(cleaned) > limit:
+        cleaned = cleaned[:limit].rsplit(" ", 1)[0].rstrip() or cleaned[:limit]
+    return cleaned
+
+
 async def _store_rejection_lesson(
     state: Mapping[str, Any], decision: Mapping[str, Any]
 ) -> bool:
+    if decision.get("persist_lesson") is not True:
+        return False
+    approved_by = decision.get("approved_by")
+    if not isinstance(approved_by, str) or not approved_by.strip():
+        return False
     reason = decision.get("rejection_reason")
     if not isinstance(reason, str) or not reason.strip():
         return False
     reason_check = check_input(reason, AGENT_CONFIG)
     if not reason_check.allowed:
         return False
-    sanitized_reason = sanitize_retrieved_text(reason_check.sanitized_text)
-    if not sanitized_reason.strip():
+    sanitized_reason = sanitize_lesson_text(
+        sanitize_retrieved_text(reason_check.sanitized_text)
+    )
+    if not sanitized_reason:
         return False
     rule_text = (
         "For future AP invoice reviews, hold rather than stage an invoice when "
-        f"this reviewer concern applies: {sanitized_reason.strip()}"
+        f"this reviewer concern applies: {sanitized_reason}"
     )
     rule_check = check_input(rule_text, AGENT_CONFIG)
     rule_text = sanitize_retrieved_text(rule_check.sanitized_text)
     if not rule_check.allowed or not rule_text.strip():
         return False
 
-    approved_by = decision.get("approved_by")
-    if not isinstance(approved_by, str) or not approved_by.strip():
-        approved_by = f"role:{state.get('role', 'unknown')}"
-    approved_by = check_input(approved_by, AGENT_CONFIG).sanitized_text
+    approved_by = sanitize_lesson_text(
+        check_input(approved_by, AGENT_CONFIG).sanitized_text, 80
+    )
     memory = LanceDBMemoryStore(embed_fn=_embedding_fn())
     thread_id = str(state.get("thread_id") or uuid4())
     await asyncio.to_thread(
@@ -912,7 +954,6 @@ async def _store_rejection_lesson(
         approved_by=approved_by,
     )
     return True
-
 
 async def hitl_gate_node(
     state: APInvoiceState, config: RunnableConfig
@@ -987,9 +1028,13 @@ async def hitl_gate_node(
     human_approved = False
     decision: Mapping[str, Any] = {}
     if requires_approval:
+        staged_payload = {**payout_arguments, "currency": intake.currency}
+        expected_hash = payload_sha256(staged_payload)
         approval = interrupt(
             {
                 "message": "Human approval is required before staging this payout.",
+                "payout_payload": staged_payload,
+                "payload_sha256": expected_hash,
                 "invoice_id": intake.invoice_id,
                 "vendor_name": vendor_name,
                 "amount": intake.amount,
@@ -1013,6 +1058,21 @@ async def hitl_gate_node(
                 "guardrail_events": guardrail_events,
                 "result": "Payout rejected by human review.",
                 "trace_steps": _trace_step(state, "hitl_gate_node", "rejected"),
+                "prompt_version": PROMPT_VERSION,
+                "rag_index_hash": RAG_INDEX_HASH,
+            }
+            await _record_standalone_trace({**state, **updates}, config)
+            return updates
+        if not hashes_match(expected_hash, decision.get("payload_sha256")):
+            updates = {
+                "approved": False,
+                "human_approved": False,
+                "run_status": "rejected",
+                "rejection_reason": "approval_payload_hash_mismatch",
+                "lesson_saved": False,
+                "guardrail_events": guardrail_events,
+                "result": "Approval rejected: it does not match the staged payout payload.",
+                "trace_steps": _trace_step(state, "hitl_gate_node", "hash_mismatch"),
                 "prompt_version": PROMPT_VERSION,
                 "rag_index_hash": RAG_INDEX_HASH,
             }

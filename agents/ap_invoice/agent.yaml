@@ -39,6 +39,25 @@ tool_allowlist:
     - stage_payout
     - approve_payout
     - review_executive_override
+# Tools exposed over MCP (core/mcp_server.py). Only read-only ERP lookups are
+# declared. stage_payout / approve_payout / review_executive_override are
+# intentionally NOT exposed: they move money or bypass policy and must go through
+# the LangGraph HITL gate (hash-bound approval + separation of duties). Even if
+# declared, the MCP wrapper refuses any call whose guardrail decision requires approval.
+tools:
+  lookup_po:
+    handler: erp_tools.lookup_po
+    description: Read-only lookup of a purchase order by PO number.
+  get_vendor_status:
+    handler: erp_tools.get_vendor_status
+    description: Read-only vendor master status lookup.
+  check_duplicate_invoice:
+    handler: erp_tools.check_duplicate_invoice
+    description: Read-only duplicate-invoice check against history and staged payouts.
+mcp_blocked_tools:
+  - stage_payout
+  - approve_payout
+  - review_executive_override
 hitl_threshold: 10000
 guardrails:
   input:
@@ -55,6 +74,7 @@ rbac:
     - stop
     - approve
     - reject
+    - curate_lessons
     - view_audit
 circuit_breaker:
   max_steps: 8

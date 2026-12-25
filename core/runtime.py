@@ -12,6 +12,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
+from core.approval import hashes_match
 from core.registry import AgentPack
 from core.telemetry import record_run_trace
 
@@ -38,6 +39,9 @@ class RunRecord:
     condition: asyncio.Condition = field(default_factory=asyncio.Condition)
     status: str = "queued"
     steps: int = 0
+    requested_by: str = ""
+    pending_interrupt: Any = None
+    payload_hash: str | None = None
 
 
 class AgentRuntime:
@@ -60,7 +64,19 @@ class AgentRuntime:
         await self._saver_context.__aexit__(None, None, None)
         self._saver = None
 
-    async def create_run(self, agent_id: str, prompt: str, role: str) -> str:
+    @staticmethod
+    def _actor_has(record: RunRecord, actor: Any, permission: str) -> str | None:
+        """Return the first of the actor's server-assigned roles granting permission."""
+        rbac = record.pack.config.get("rbac", {})
+        pack_roles = set(record.pack.config.get("roles", []))
+        for role in sorted(getattr(actor, "roles", ()) or ()):
+            if role in pack_roles and permission in rbac.get(role, []):
+                return role
+        return None
+
+    async def create_run(
+        self, agent_id: str, prompt: str, role: str, requested_by: str = ""
+    ) -> str:
         if self._saver is None:
             raise RuntimeError("Agent runtime has not been started")
         pack = self.agents.get(agent_id)
@@ -70,7 +86,7 @@ class AgentRuntime:
             raise PermissionError(f"Role '{role}' is not allowed for '{agent_id}'")
 
         thread_id = str(uuid4())
-        record = RunRecord(thread_id, pack, prompt, role)
+        record = RunRecord(thread_id, pack, prompt, role, requested_by=requested_by)
         self.records[thread_id] = record
         self.stop_flags[thread_id] = False
         await self._publish(record, "queued", {"thread_id": thread_id})
@@ -112,14 +128,15 @@ class AgentRuntime:
                 if event["event"] in TERMINAL_EVENTS:
                     return
 
-    async def stop(self, thread_id: str) -> bool:
+    async def stop(self, thread_id: str, *, actor: Any) -> bool:
         record = self.records.get(thread_id)
         if record is None:
             raise KeyError(thread_id)
-        if "stop" not in record.pack.config.get("rbac", {}).get(record.role, []):
-            raise PermissionError(
-                f"Role '{record.role}' is not allowed to stop this run"
-            )
+        if self._actor_has(record, actor, "stop") is None:
+            raise PermissionError("Caller is not allowed to stop this run")
+        is_owner = getattr(actor, "user", None) == record.requested_by
+        if not is_owner and self._actor_has(record, actor, "approve") is None:
+            raise PermissionError("Only the requester or a reviewer may stop this run")
         if record.status in FINAL_STATUSES:
             return False
         self.stop_flags[thread_id] = True
@@ -145,6 +162,10 @@ class AgentRuntime:
         thread_id: str,
         approved: bool,
         rejection_reason: str | None = None,
+        *,
+        actor: Any,
+        payload_sha256: str | None = None,
+        persist_lesson: bool = False,
     ) -> None:
         record = self.records.get(thread_id)
         if record is None:
@@ -152,15 +173,38 @@ class AgentRuntime:
         if record.status != "paused_hitl":
             raise ValueError("This run is not paused for human approval")
         permission = "approve" if approved else "reject"
-        role_permissions = record.pack.config.get("rbac", {}).get(record.role, [])
-        if permission not in role_permissions:
+        approver_role = self._actor_has(record, actor, permission)
+        if approver_role is None:
+            raise PermissionError(f"Caller is not allowed to {permission} this run")
+        approver = str(getattr(actor, "user", "") or "")
+        if not approver or approver == record.requested_by:
             raise PermissionError(
-                f"Role '{record.role}' is not allowed to {permission} this run"
+                "Separation of duties: the requester cannot approve or reject "
+                "their own run"
             )
+        if approved and record.payload_hash is not None and not hashes_match(
+            record.payload_hash, payload_sha256
+        ):
+            raise ValueError(
+                "payload_sha256 does not match the staged payout awaiting approval"
+            )
+        # Lessons are only persisted when the reviewer explicitly asks AND holds
+        # the curate_lessons permission (see agents/ap_invoice/graph.py).
+        lesson_authorized = bool(persist_lesson) and (
+            self._actor_has(record, actor, "curate_lessons") is not None
+        )
         self.stop_flags[thread_id] = False
+        record.pending_interrupt = None
         self._schedule(
             record,
-            {"approved": approved, "rejection_reason": rejection_reason},
+            {
+                "approved": approved,
+                "rejection_reason": rejection_reason,
+                "approved_by": approver,
+                "approver_role": approver_role,
+                "payload_sha256": payload_sha256,
+                "persist_lesson": lesson_authorized,
+            },
         )
 
     async def _execute(self, record: RunRecord, resume: Any) -> None:
@@ -191,11 +235,22 @@ class AgentRuntime:
                 result = await graph.ainvoke(Command(resume=resume), config)
 
             if result.get("__interrupt__"):
+                value = result["__interrupt__"][0].value
                 record.status = "paused_hitl"
+                record.pending_interrupt = value
+                record.payload_hash = (
+                    str(value["payload_sha256"])
+                    if isinstance(value, dict) and value.get("payload_sha256")
+                    else None
+                )
                 await self._publish(
                     record,
                     "paused_hitl",
-                    {"interrupt": str(result["__interrupt__"][0].value)},
+                    {
+                        "interrupt": str(value),
+                        "interrupt_payload": value if isinstance(value, dict) else None,
+                        "payload_sha256": record.payload_hash,
+                    },
                 )
             elif result.get("approved") is False:
                 record.status = "aborted"

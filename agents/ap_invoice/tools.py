@@ -3,6 +3,8 @@ from __future__ import annotations
 import math
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -82,7 +84,7 @@ def initialize_database(db_path: str | Path | None = None) -> Path:
         if database_path.exists():
             return database_path
 
-        with sqlite3.connect(database_path, timeout=15) as connection:
+        with closing(sqlite3.connect(database_path, timeout=15)) as raw, raw as connection:
             connection.executescript(_SCHEMA)
             connection.executemany(
                 """
@@ -211,7 +213,7 @@ def stage_payout(
     if not math.isfinite(amount) or amount <= 0:
         raise ValueError("amount must be a positive finite number")
 
-    with sqlite3.connect(DB_PATH, timeout=15) as connection:
+    with closing(sqlite3.connect(DB_PATH, timeout=15)) as raw, raw as connection:
         connection.execute("BEGIN IMMEDIATE")
         existing = connection.execute(
             """
@@ -258,10 +260,17 @@ def stage_payout(
     return result
 
 
-def _connect() -> sqlite3.Connection:
+@contextmanager
+def _connect() -> Iterator[sqlite3.Connection]:
+    # sqlite3's own context manager commits/rolls back but never closes the
+    # connection; close explicitly so file handles are not leaked.
     connection = sqlite3.connect(DB_PATH, timeout=15)
     connection.row_factory = sqlite3.Row
-    return connection
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 
 def _required_text(value: str, field: str) -> str:

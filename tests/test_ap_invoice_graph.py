@@ -218,7 +218,13 @@ async def test_high_value_invoice_interrupts_before_staging_and_resumes_on_appro
     assert staged == []
 
     resumed = await workflow.ainvoke(
-        Command(resume={"approved": True}),
+        Command(
+            resume={
+                "approved": True,
+                "approved_by": "reviewer-1",
+                "payload_sha256": paused["__interrupt__"][0].value["payload_sha256"],
+            }
+        ),
         config,
     )
     assert resumed["approved"] is True

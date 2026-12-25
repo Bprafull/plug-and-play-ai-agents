@@ -1,4 +1,4 @@
-﻿.env
+.env
 .venv/
 data/
 traces/
@@ -6,3 +6,5 @@ __pycache__/
 *.pyc
 
 runs.jsonl
+.pytest_cache/
+reports_tmp/

@@ -36,6 +36,7 @@
       <div class="field-grid">
         <div class="field"><label for="agent">AGENT PACK</label><select id="agent"></select></div>
         <div class="field"><label for="role">ACTIVE ROLE</label><select id="role"></select></div>
+        <div class="field"><label for="api-token">API TOKEN</label><input id="api-token" type="password" autocomplete="off" placeholder="Bearer token (local demo: demo-analyst-token)"></div>
         <div class="field wide"><label for="prompt">PROMPT <span id="prompt-count" class="subtle">0 / 1000</span></label><textarea id="prompt" maxlength="1000" placeholder="Choose a prompt chip or enter a synthetic scenario…"></textarea></div>
       </div>
       <div id="chips" class="chips"></div>
@@ -102,7 +103,7 @@
   const defaultSteps = ["input_guardrail","intake","policy_lookup","hitl_gate"];
   const label = (name) => name.replaceAll("_"," ").replace(/\b\w/g,(c)=>c.toUpperCase());
   const callApi = async (path,options={}) => {
-    const request = fetch(API_BASE + path, {headers:{"Content-Type":"application/json",...(options.headers||{})},...options});
+    const request = fetch(API_BASE + path, {headers:{"Content-Type":"application/json",...(($("api-token")&&$("api-token").value)?{Authorization:`Bearer ${$("api-token").value}`}:{}),...(options.headers||{})},...options});
     const wakeTimer = !renderApiReady ? setTimeout(()=>{
       if(renderApiReady)return;
       $("connection").textContent="· waking Render Free";
@@ -175,7 +176,7 @@
     if(event.type==="running"){setRunStatus("Running · "+state.threadId.slice(0,8));$("rbac").textContent="PASS";$("tokens").textContent="0";$("cost").textContent="$0.0000"}
     if(event.type==="step_started"){const s=state.steps.find(x=>x.name===data.step);if(s)s.status="active";drawTimeline()}
     if(event.type==="step_completed"){const s=state.steps.find(x=>x.name===data.step);if(s)s.status="done";drawTimeline();if(data.step==="input_guardrail")$("leaks").textContent="0"}
-    if(event.type==="paused_hitl"){$("approval").style.display="block";setRunStatus("Paused · awaiting human decision");setControls(true)}
+    if(event.type==="paused_hitl"){state.payloadSha256=data.payload_sha256||null;$("approval").style.display="block";setRunStatus("Paused · awaiting human decision");setControls(true)}
     if(event.type==="completed"){setRunStatus("Completed successfully");setControls(false);$("approval").style.display="none";$("tokens").textContent="0";$("cost").textContent="$0.0000"}
     if(event.type==="aborted"){setRunStatus("Aborted · "+(data.reason||"run rejected"));setControls(false);$("approval").style.display="none";const s=state.steps.find(x=>x.status==="active");if(s)s.status="failed";drawTimeline()}
     if(event.type==="stopped"||event.type==="stopped_by_user"){if(event.type==="stopped"){setRunStatus("Stopped by user");setControls(false);$("approval").style.display="none"}}
@@ -194,7 +195,7 @@
   }
   async function decide(approved) {
     try {
-      await callApi(`/api/approve/${state.threadId}`,{method:"POST",body:JSON.stringify({approved,rejection_reason:approved?null:"Rejected by reviewer"})});
+      await callApi(`/api/approve/${state.threadId}`,{method:"POST",body:JSON.stringify({approved,rejection_reason:approved?null:"Rejected by reviewer",payload_sha256:state.payloadSha256||null})});
       $("approval").style.display="none";setControls(true);setRunStatus(approved?"Approved · resuming":"Rejected · closing run");openEventSource(state.threadId);
     } catch(error){setRunStatus("Approval error · "+error.message)}
   }

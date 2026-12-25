@@ -20,6 +20,8 @@ jobs:
       BACKUP_MODEL: ""
       GEMINI_API_KEY: "ci-placeholder-not-a-real-key"
       OPENROUTER_API_KEY: "ci-placeholder-not-a-real-key"
+      # Auth tests configure their own throwaway tokens; demo mode stays off in CI.
+      LOCAL_DEMO_MODE: "false"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -40,5 +42,15 @@ jobs:
       - name: Run tests
         run: uv run pytest
 
-      - name: Run offline AP invoice evaluation
-        run: uv run python -m core.eval_runner --agent ap_invoice
+      - name: Run offline AP invoice evaluation (executes the real graph, mocked LLM)
+        # Regenerates reports/latest_eval.json from an actual graph run.
+        # Latency/cost are reported as N/A because the LLM is mocked.
+        run: uv run python -m core.eval_runner --agent ap_invoice --output-dir reports
+
+      - name: Upload evaluation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-eval-report
+          path: |
+            reports/latest_eval.json
+            reports/monitoring_report.md
