@@ -21,11 +21,13 @@ rbac:
     - stop
     - approve
     - reject
+    - curate_lessons
     - view_audit
   administrator:
     - run
     - approve
     - reject
+    - curate_lessons
     - stop
     - view_audit
 circuit_breaker:

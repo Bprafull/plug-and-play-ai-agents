@@ -37,7 +37,13 @@ def build_mcp_server(agent_name: str, default_role: str = "analyst") -> FastMCP:
     executed_keys: set[str] = set()
     in_flight_keys: set[str] = set()
     idempotency_lock = asyncio.Lock()
+    blocked = set(pack.config.get("mcp_blocked_tools", []) or [])
     for tool_name, declaration in _declared_tools(pack.config):
+        if tool_name in blocked:
+            raise ValueError(
+                f"Tool '{tool_name}' is listed in mcp_blocked_tools and must not "
+                "be exposed over MCP"
+            )
         handler = _resolve_handler(pack, tool_name, declaration)
         description = str(declaration.get("description", ""))
 

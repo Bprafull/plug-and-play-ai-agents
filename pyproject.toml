@@ -1,11 +1,13 @@
 [project]
 name = "plug-and-play-ai-agents"
 version = "0.1.0"
-description = "Add your description here"
+description = "Plug-and-play LangGraph agent packs with RBAC-scoped RAG, layered guardrails, hash-bound human approval, and executable offline evals."
 readme = "README.md"
 authors = [
     { name = "Bprafull", email = "prafull.b1989@gmail.com" }
 ]
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "aiosqlite>=0.22.1",
