@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+import time
 import re
 import threading
 import textwrap
@@ -44,7 +45,15 @@ def embed_text(
     *,
     cache_path: Path | str | None = None,
 ) -> list[float]:
-    """Return a cached 768-dimension embedding, using Gemini on a cache miss."""
+    """Return a cached 768-dimension embedding, using Gemini on a cache miss.
+
+    Custom (local, deterministic) embedders bypass the disk cache: their cache
+    key would be based on id(embed_fn), which is not stable across processes.
+    """
+    if embed_fn is not None:
+        vector = _as_vector(embed_fn(text))
+        _validate_vector(vector)
+        return list(vector)
     cache_file = Path(cache_path or EMBEDDING_CACHE_PATH).resolve()
     embedder = EMBEDDING_MODEL if embed_fn is None else f"custom:{id(embed_fn)}"
     cache_key = (
@@ -368,7 +377,15 @@ def _save_embedding_cache(cache_path: Path, cache: Mapping[str, Sequence[float]]
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = cache_path.with_suffix(cache_path.suffix + ".tmp")
     temporary_path.write_text(json.dumps(cache, separators=(",", ":")), encoding="utf-8")
-    os.replace(temporary_path, cache_path)
+    for attempt in range(5):
+        try:
+            os.replace(temporary_path, cache_path)
+            return
+        except PermissionError:
+            # Windows: another process/AV scanner may briefly hold the file.
+            if attempt == 4:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def _google_embedding_client_reset() -> None:

@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from core.auth import Identity, authenticate, warn_if_demo_mode
 from core.registry import discover_agents
 from core.runtime import AgentRuntime
 
@@ -25,13 +26,18 @@ RATE_LIMIT_WINDOW_S = 60
 
 class RunRequest(BaseModel):
     agent_id: str = "demo_sandbox"
-    role: str = "analyst"
+    # Optional: must be one of the roles assigned to the caller's token server-side.
+    role: str | None = None
     prompt: str = Field(min_length=1, max_length=1000)
 
 
 class ApprovalRequest(BaseModel):
     approved: bool
     rejection_reason: str | None = Field(default=None, max_length=1000)
+    # SHA-256 of the exact staged payout shown in the paused_hitl event.
+    payload_sha256: str | None = Field(default=None, max_length=128)
+    # Explicit reviewer opt-in to persist the rejection rationale as a lesson.
+    persist_lesson: bool = False
 
 
 class PerIpRateLimitMiddleware(BaseHTTPMiddleware):
@@ -65,6 +71,7 @@ class PerIpRateLimitMiddleware(BaseHTTPMiddleware):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    warn_if_demo_mode()
     agents = discover_agents(ROOT / "agents")
     runtime = AgentRuntime(agents, ROOT / "data" / "checkpoints.db")
     await runtime.start()
@@ -83,7 +90,7 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization", "X-API-Key"],
 )
 
 
@@ -119,19 +126,38 @@ async def list_agents(request: Request) -> dict[str, Any]:
     }
 
 
+def _resolve_role(identity: Identity, pack: Any, requested: str | None) -> str:
+    pack_roles = [r for r in pack.config.get("roles", []) if r in identity.roles]
+    if requested is not None:
+        if requested not in identity.roles:
+            raise HTTPException(
+                status_code=403, detail="Requested role is not assigned to this caller"
+            )
+        return requested
+    if not pack_roles:
+        raise HTTPException(status_code=403, detail="Caller has no role for this agent")
+    return pack_roles[0]
+
+
 @app.post("/api/run", status_code=202)
 async def run_agent(payload: RunRequest, request: Request) -> dict[str, str]:
+    identity = authenticate(request)
     runtime: AgentRuntime = request.app.state.runtime
+    pack = request.app.state.agents.get(payload.agent_id)
+    if pack is None:
+        raise HTTPException(status_code=404, detail=f"Unknown agent '{payload.agent_id}'")
+    role = _resolve_role(identity, pack, payload.role)
+    if "run" not in pack.config.get("rbac", {}).get(role, []):
+        raise HTTPException(status_code=403, detail=f"Role '{role}' may not run this agent")
     try:
         thread_id = await runtime.create_run(
-            payload.agent_id, payload.prompt, payload.role
+            payload.agent_id, payload.prompt, role, requested_by=identity.user
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return {"thread_id": thread_id}
-
+    return {"thread_id": thread_id, "role": role, "requested_by": identity.user}
 
 @app.get("/api/stream/{thread_id}")
 async def stream_run(
@@ -159,9 +185,10 @@ async def stream_run(
 
 @app.post("/api/stop/{thread_id}")
 async def stop_run(thread_id: str, request: Request) -> dict[str, Any]:
+    identity = authenticate(request)
     runtime: AgentRuntime = request.app.state.runtime
     try:
-        accepted = await runtime.stop(thread_id)
+        accepted = await runtime.stop(thread_id, actor=identity)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Unknown thread_id") from exc
     except PermissionError as exc:
@@ -173,10 +200,16 @@ async def stop_run(thread_id: str, request: Request) -> dict[str, Any]:
 async def approve_run(
     thread_id: str, payload: ApprovalRequest, request: Request
 ) -> dict[str, str]:
+    identity = authenticate(request)
     runtime: AgentRuntime = request.app.state.runtime
     try:
         await runtime.approve(
-            thread_id, payload.approved, payload.rejection_reason
+            thread_id,
+            payload.approved,
+            payload.rejection_reason,
+            actor=identity,
+            payload_sha256=payload.payload_sha256,
+            persist_lesson=payload.persist_lesson,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Unknown thread_id") from exc
@@ -184,4 +217,4 @@ async def approve_run(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return {"thread_id": thread_id, "status": "resuming"}
+    return {"thread_id": thread_id, "status": "resuming", "decided_by": identity.user}

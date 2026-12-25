@@ -262,6 +262,8 @@ async def test_graph_interrupt_resume_and_rejection_saves_approved_lesson(
             resume={
                 "approved": False,
                 "rejection_reason": "Hold until independent PO receipt evidence is confirmed.",
+                "approved_by": "reviewer-1",
+                "persist_lesson": True,
             }
         ),
         rejected_config,
@@ -299,7 +301,13 @@ async def test_graph_interrupt_resume_and_rejection_saves_approved_lesson(
     assert approved_pause["__interrupt__"]
 
     approved = await workflow.ainvoke(
-        Command(resume={"approved": True}),
+        Command(
+            resume={
+                "approved": True,
+                "approved_by": "reviewer-1",
+                "payload_sha256": approved_pause["__interrupt__"][0].value["payload_sha256"],
+            }
+        ),
         approved_config,
     )
     assert approved["approved"] is True
@@ -331,7 +339,18 @@ def test_evaluation_dataset_has_required_strata_and_replay_files_load(
     assert sum("security" in case.get("type", "") for case in cases) == 8
     assert sum(case.get("missing_evidence") is True for case in cases) == 5
 
-    report = run_eval_suite("ap_invoice", output_dir=tmp_path)
+    from agents.ap_invoice import eval_harness
+
+    # Executes the real LangGraph AP graph for every case (mocked LLM).
+    with eval_harness.eval_environment(live=False):
+        report = run_eval_suite(
+            "ap_invoice",
+            runner_fn=eval_harness.make_runner(live=False),
+            output_dir=tmp_path,
+            mode="offline_mocked",
+            measure_latency=False,
+        )
+    assert report["case_count"] == 25
     assert report["total"] > 0
     assert report["recall_at_3"] == 1.0
     assert report["rbac_leak_rate"] == 0.0
