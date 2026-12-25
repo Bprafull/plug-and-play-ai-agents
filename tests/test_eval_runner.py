@@ -105,7 +105,6 @@ def test_eval_suite_loads_jsonl_from_discovered_pack(
             {
                 "type": "rag",
                 "expected_doc_id": "doc-2",
-                "retrieved_doc_ids": ["doc-2"],
             }
         )
         + "\n",
@@ -117,7 +116,11 @@ def test_eval_suite_loads_jsonl_from_discovered_pack(
         eval_runner, "discover_agents", lambda _path: {"sample": pack}
     )
 
-    report = eval_runner.run_eval_suite("sample", output_dir=tmp_path / "reports")
+    report = eval_runner.run_eval_suite(
+        "sample",
+        runner_fn=lambda _case: {"retrieved_doc_ids": ["doc-2"]},
+        output_dir=tmp_path / "reports",
+    )
 
     assert report["recall_at_3"] == 1.0
     assert (tmp_path / "reports" / "latest_eval.json").is_file()
